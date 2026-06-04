@@ -1,0 +1,55 @@
+name: openimis-custom
+
+services:
+  # Bundled local Postgres — only starts when you opt in:
+  #   docker compose --profile local-db up -d
+  # The default flow uses the external DB defined by DB_DSN in .env.
+  postgres:
+    image: postgres:15-alpine
+    container_name: openimis_pg
+    profiles: ["local-db"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-IMISuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-IMISuser@123}
+      POSTGRES_DB: ${POSTGRES_DB:-IMIS}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - openimis_pg_data:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-IMISuser} -d ${POSTGRES_DB:-IMIS}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: openimis_api
+    environment:
+      DB_DRIVER: ${DB_DRIVER:-postgres}
+      DB_DSN: ${DB_DSN}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-please}
+      JWT_TTL_HOURS: ${JWT_TTL_HOURS:-12}
+      HTTP_ADDR: ":8080"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8081}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: openimis_web
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-8081}:80"
+    restart: unless-stopped
+
+volumes:
+  openimis_pg_data:

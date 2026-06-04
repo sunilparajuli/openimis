@@ -1,0 +1,41 @@
+version: '3.8'
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./openimis-fe_js:/app
+      - ./openimis-fe-insuree_js:/modules/openimis-fe-insuree_js
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+      - WATCHPACK_POLLING=true
+    entrypoint: >
+      /bin/bash -c "
+        cd /app &&
+
+        echo '--- 1. Loading Configuration to update package.json ---' &&
+        # This command reads openimis.json and injects the 30+ modules into package.json
+        yarn load-config openimis.json &&
+
+        echo '--- 2. Installing all modules (Core + Plugins) ---' &&
+        yarn install &&
+
+        echo '--- 3. Preparing local Insuree module ---' &&
+        cd /modules/openimis-fe-insuree_js && 
+        yarn install && 
+        yarn link &&
+
+        echo '--- 4. Swapping NPM version with local code ---' &&
+        cd /app && 
+        yarn link @openimis/fe-insuree &&
+
+        echo '--- 5. Final Assembly Sync ---' &&
+        yarn load-config openimis.json &&
+
+        echo '--- 6. Starting Dev Server ---' &&
+        yarn start
+      "

@@ -1,0 +1,65 @@
+version: '3.8'
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./openimis-fe_js:/app
+      - ./openimis-fe-insuree_js:/modules/openimis-fe-insuree_js
+      - ./openimis-fe-claim_js:/modules/openimis-fe-claim_js
+      - ./openimis-fe-claimlens_js:/modules/openimis-fe-claimlens_js
+      - ./openimis-fe-core_js/src:/modules/openimis-fe-core_js-src
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+      - WATCHPACK_POLLING=true
+    entrypoint: >
+      /bin/bash -c "
+        cd /app &&
+
+        echo '--- 1. Loading Configuration to update package.json ---' &&
+        yarn load-config openimis.json &&
+
+        echo '--- 2. Installing all modules (fetch only, no postinstall scripts) ---' &&
+        yarn install --ignore-scripts &&
+
+        echo '--- 2.1. Running postinstall scripts sequentially ---' &&
+        for pkg in node_modules/@openimis/fe-*/; do
+          if [ -f \"$$pkg/package.json\" ] && grep -q '\"postinstall\"\\|\"build\"' \"$$pkg/package.json\" 2>/dev/null; then
+            echo \"Building $$pkg\" &&
+            cd /app/$$pkg && yarn install --ignore-scripts 2>/dev/null; cd /app/$$pkg && npm run build 2>/dev/null;
+            cd /app;
+          fi;
+        done &&
+
+        echo '--- 2.5. Patching fe-core with local modifications ---' &&
+        cp -r /modules/openimis-fe-core_js-src/* /app/node_modules/@openimis/fe-core/src/ &&
+
+        echo '--- 3. Preparing local Insuree and Claim modules ---' &&
+        cd /modules/openimis-fe-insuree_js &&
+        yarn install &&
+        yarn link &&
+
+        cd /modules/openimis-fe-claim_js &&
+        yarn install &&
+        yarn link &&
+
+        cd /modules/openimis-fe-claimlens_js &&
+        yarn install &&
+        yarn link &&
+
+        echo '--- 4. Swapping NPM versions with local code ---' &&
+        cd /app &&
+        yarn link @openimis/fe-insuree &&
+        yarn link @openimis/fe-claim &&
+        yarn link @openimis/fe-claimlens &&
+
+        echo '--- 5. Final Assembly Sync ---' &&
+        yarn load-config openimis.json &&
+
+        echo '--- 6. Starting Dev Server ---' &&
+        yarn start
+      "

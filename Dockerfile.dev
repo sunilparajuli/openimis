@@ -1,0 +1,5 @@
+FROM node:20-buster
+# Install global dependencies
+RUN yarn global add serve
+WORKDIR /app
+EXPOSE 3000
